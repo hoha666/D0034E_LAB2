@@ -57,22 +57,27 @@ PIZZA_PATTERN = """
 # Errors. The Flask app turns these into JSON error responses.
 # --------------------------------------------------------------------------- #
 class KBError(Exception):
+    # Base error with an HTTP status used by the Flask API.
     status = 400
 
 
 class InvalidInput(KBError):
+    # The submitted parameters or values are invalid.
     status = 400
 
 
 class Forbidden(KBError):
+    # The requested operation is disallowed.
     status = 403
 
 
 class NotFound(KBError):
+    # The requested entity does not exist in the graph.
     status = 404
 
 
 class Conflict(KBError):
+    # The name is already used in the graph.
     status = 409
 
 
@@ -119,7 +124,10 @@ def to_python(literal: Literal):
 
 
 class KnowledgeBase:
+    # Loads, queries, and updates the pizza knowledge graph.
+
     def __init__(self, ontology_path: str | Path, store_path: str | Path):
+        # Start with the Part 1 ontology and reload any saved user additions.
         self.ontology_path = Path(ontology_path)
         self.store_path = Path(store_path)
         self.lock = threading.RLock()
@@ -180,6 +188,7 @@ class KnowledgeBase:
         Raises OntologyError if something the application cannot work without is
         missing, and returns warnings for things only some features need."""
         def missing(vocabulary):
+            # Find names that lack the expected RDF declaration.
             return [f"{name} ({self.short(kind)})" for name, kind in vocabulary.items()
                     if (self.iri(name), RDF.type, kind) not in self.graph]
 
@@ -230,6 +239,7 @@ class KnowledgeBase:
         return self.graph.query(query, initBindings=bindings)
 
     def ask(self, sparql: str, **bindings) -> bool:
+        # Return the yes-or-no answer from a SPARQL ASK query.
         return bool(self.query(sparql, **bindings).askAnswer)
 
     def exists(self, name: str) -> bool:
@@ -240,10 +250,12 @@ class KnowledgeBase:
         ))
 
     def is_subclass_of(self, cls: URIRef, ancestor: URIRef, strict: bool = True) -> bool:
+        # Follow subclass links and allow the class itself in non-strict mode.
         path = "rdfs:subClassOf+" if strict else "rdfs:subClassOf*"
         return self.ask(f"ASK {{ ?cls {path} ?ancestor }}", cls=cls, ancestor=ancestor)
 
     def _check_new_name(self, name, what: str) -> URIRef:
+        # Validate the name and return its IRI if the graph has not used it.
         if not isinstance(name, str) or not NAME_RE.fullmatch(name):
             raise InvalidInput(
                 f"Invalid {what} name {name!r}: use letters, digits or underscores, "
@@ -278,6 +290,7 @@ class KnowledgeBase:
                 graph = self.added
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.store_path.with_suffix(self.store_path.suffix + ".tmp")
+            # Replace the store only after the temporary Turtle file is complete.
             try:
                 graph.serialize(destination=tmp, format="turtle")
                 tmp.replace(self.store_path)
@@ -320,11 +333,13 @@ class KnowledgeBase:
         return [toppings[name] for name in sorted(toppings)]
 
     def bases(self) -> list[dict]:
+        # List classes below PizzaBase, including indirect subclasses.
         rows = self.query("SELECT DISTINCT ?base WHERE { ?base rdfs:subClassOf+ pizza:PizzaBase }")
         return sorted(({"name": self.local(r.base), "label": self.label(r.base)} for r in rows),
                       key=lambda b: b["name"])
 
     def spiciness_levels(self) -> list[dict]:
+        # Read spiciness values from the OWL list or from typed individuals.
         rows = self.query("""
             SELECT DISTINCT ?level WHERE {
                 { pizza:Spiciness owl:equivalentClass/owl:oneOf/rdf:rest*/rdf:first ?level }
@@ -426,6 +441,7 @@ class KnowledgeBase:
 
     def pizza(self, name: str) -> dict:
         """Get one pizza's details, including its base type and topping categories."""
+        # Look up the individual and read toppings from its pizza type.
         pizza = self.iri(name)
         rows = self.query(f"""
             SELECT DISTINCT ?pizza ?type ?calories ?baseType ?topping ?category WHERE {{
@@ -468,6 +484,7 @@ class KnowledgeBase:
     # ------------------------------------------------------------------ #
     @staticmethod
     def _entity_label(name: str, label) -> Literal:
+        # Use the supplied label or turn the local name into a readable label.
         if label is not None and not isinstance(label, str):
             raise InvalidInput("Label must be a string.")
         return Literal(label or split_camel(name))
@@ -475,6 +492,7 @@ class KnowledgeBase:
     @staticmethod
     def _add_restriction(graph: Graph, cls, property_iri, quantifier, filler) -> None:
         """Add one OWL restriction to a class."""
+        # A blank node holds the restriction and links it to the class.
         restriction = BNode()
         graph.add((cls, RDFS.subClassOf, restriction))
         graph.add((restriction, RDF.type, OWL.Restriction))
@@ -501,6 +519,7 @@ class KnowledgeBase:
 
             new = Graph()
             new.add((pizza, RDF.type, OWL.NamedIndividual))
+            # Link the individual to its named pizza type.
             new.add((pizza, RDF.type, pizza_type))
             new.add((pizza, RDFS.label, pizza_label))
             new.add((pizza, self.ns.hasCaloricContent, Literal(calories, datatype=XSD.integer)))
@@ -529,6 +548,7 @@ class KnowledgeBase:
             new.add((topping, RDFS.label, topping_label))
             new.add((topping, RDFS.subClassOf, parent_class))
             if spiciness is not None:
+                # Give the topping class a fixed spiciness value.
                 self._add_restriction(new, topping, self.ns.hasSpiciness,
                                       OWL.hasValue, self.iri(spiciness))
 
@@ -557,10 +577,12 @@ class KnowledgeBase:
             new.add((pizza_type, RDFS.subClassOf, self.ns.NamedPizza))
             if comment is not None:
                 new.add((pizza_type, RDFS.comment, Literal(comment)))
+            # Require at least one topping from each selected class.
             for topping in topping_classes:
                 self._add_restriction(new, pizza_type, self.ns.hasTopping,
                                       OWL.someValuesFrom, topping)
             if closed:
+                # Limit all toppings to the union of the selected classes.
                 union = BNode()
                 members = BNode()
                 new.add((union, RDF.type, OWL.Class))
@@ -596,6 +618,7 @@ class KnowledgeBase:
             return self.short(node)
 
         def items(lst):
+            # Render each entry of an RDF list.
             return [self.render(x) for x in Collection(g, lst)]
 
         prop = g.value(node, OWL.onProperty)
@@ -680,10 +703,12 @@ class KnowledgeBase:
     def schema(self) -> dict:
         """Overview of the vocabulary: useful as context for an LLM in Lab 4."""
         def names(rdf_type):
+            # List the named resources declared with this RDF type.
             return sorted(self.short(s) for s in set(self.graph.subjects(RDF.type, rdf_type))
                           if isinstance(s, URIRef))
 
         def properties(rdf_type):
+            # Collect property names and any declared relationships.
             out = []
             for prop in sorted(set(self.graph.subjects(RDF.type, rdf_type)), key=str):
                 entry = {"name": self.short(prop)}

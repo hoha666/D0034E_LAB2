@@ -50,6 +50,7 @@ ENDPOINTS = [
 
 
 def create_app(ontology_path: str | Path | None = None, store_path: str | Path | None = None) -> Flask:
+    # Set up Flask with the frontend files and a shared knowledge base.
     ontology_path = ontology_path or os.environ.get("PIZZA_ONTOLOGY", DEFAULT_ONTOLOGY)
     store_path = store_path or os.environ.get("PIZZA_STORE", DEFAULT_STORE)
 
@@ -62,12 +63,14 @@ def create_app(ontology_path: str | Path | None = None, store_path: str | Path |
     # Helpers
     # ------------------------------------------------------------------ #
     def json_body() -> dict:
+        # Accept a JSON object as the request body.
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
             raise InvalidInput("Expected a JSON object in the request body.")
         return data
 
     def int_arg(name: str) -> int | None:
+        # Parse an optional integer from the URL query string.
         value = request.args.get(name)
         if value in (None, ""):
             return None
@@ -78,20 +81,24 @@ def create_app(ontology_path: str | Path | None = None, store_path: str | Path |
 
     @app.errorhandler(KBError)
     def handle_kb_error(error: KBError):
+        # Send the knowledge base error as JSON with its HTTP status.
         return jsonify(error=str(error)), error.status
 
     @app.errorhandler(NotImplementedError)
     def handle_not_implemented(error: NotImplementedError):
+        # Return HTTP 501 for features without an implementation.
         return jsonify(error=f"Not implemented yet: {error}"), 501
 
     @app.errorhandler(404)
     def handle_not_found(error):
+        # Return JSON for missing API routes and Flask's default page elsewhere.
         if request.path.startswith("/api"):
             return jsonify(error=f"No endpoint {request.method} {request.path}. See GET /api."), 404
         return error
 
     @app.errorhandler(405)
     def handle_bad_method(error):
+        # Return a JSON error when the route disallows the HTTP method.
         return jsonify(error=f"Method {request.method} not allowed on {request.path}."), 405
 
     # ------------------------------------------------------------------ #
@@ -99,6 +106,7 @@ def create_app(ontology_path: str | Path | None = None, store_path: str | Path |
     # ------------------------------------------------------------------ #
     @app.get("/")
     def index():
+        # Serve the page that loads the frontend JavaScript and styles.
         return send_from_directory(FRONTEND_DIR, "index.html")
 
     # ------------------------------------------------------------------ #
@@ -106,30 +114,37 @@ def create_app(ontology_path: str | Path | None = None, store_path: str | Path |
     # ------------------------------------------------------------------ #
     @app.get("/api")
     def api_index():
+        # Tell clients which endpoints are available and what they accept.
         return jsonify(endpoints=ENDPOINTS)
 
     @app.get("/api/schema")
     def get_schema():
+        # Summarize the ontology's classes, properties, and individuals.
         return jsonify(kb.schema())
 
     @app.get("/api/toppings")
     def get_toppings():
+        # Return the topping hierarchy with category and spiciness data.
         return jsonify(kb.toppings())
 
     @app.get("/api/bases")
     def get_bases():
+        # List the base types offered in the add-pizza form.
         return jsonify(kb.bases())
 
     @app.get("/api/spiciness")
     def get_spiciness():
+        # List the spiciness levels offered in the add-topping form.
         return jsonify(kb.spiciness_levels())
 
     @app.get("/api/pizza-types")
     def get_pizza_types():
+        # List named pizza types with their required toppings.
         return jsonify(kb.pizza_types())
 
     @app.get("/api/pizzas")
     def get_pizzas():
+        # Convert URL filters into arguments for the pizza search.
         return jsonify(kb.pizzas(
             topping=request.args.get("topping") or None,
             min_calories=int_arg("minCalories"),
@@ -139,14 +154,17 @@ def create_app(ontology_path: str | Path | None = None, store_path: str | Path |
 
     @app.get("/api/pizzas/<name>")
     def get_pizza(name: str):
+        # Look up the details of the pizza named in the URL.
         return jsonify(kb.pizza(name))
 
     @app.get("/api/entity/<name>")
     def get_entity(name: str):
+        # Return the RDF statements about the named entity.
         return jsonify(kb.describe(name))
 
     @app.get("/api/export")
     def export():
+        # Offer the combined graph as an RDF/XML or Turtle download.
         fmt = request.args.get("format", "xml")
         if fmt not in ("xml", "turtle"):
             raise InvalidInput("format must be 'xml' or 'turtle'.")
@@ -157,6 +175,7 @@ def create_app(ontology_path: str | Path | None = None, store_path: str | Path |
 
     @app.post("/api/sparql")
     def run_sparql():
+        # Pass the submitted query to the read-only SPARQL handler.
         return jsonify(kb.sparql(json_body().get("query")))
 
     # ------------------------------------------------------------------ #
@@ -164,6 +183,7 @@ def create_app(ontology_path: str | Path | None = None, store_path: str | Path |
     # ------------------------------------------------------------------ #
     @app.post("/api/pizzas")
     def post_pizza():
+        # Create a pizza individual from JSON and respond with HTTP 201.
         data = json_body()
         pizza = kb.add_pizza(
             name=data.get("name"),
@@ -176,6 +196,7 @@ def create_app(ontology_path: str | Path | None = None, store_path: str | Path |
 
     @app.post("/api/toppings")
     def post_topping():
+        # Create a topping class from JSON and respond with HTTP 201.
         data = json_body()
         topping = kb.add_topping(
             name=data.get("name"),
@@ -187,6 +208,7 @@ def create_app(ontology_path: str | Path | None = None, store_path: str | Path |
 
     @app.post("/api/pizza-types")
     def post_pizza_type():
+        # Create a pizza class from JSON and respond with HTTP 201.
         data = json_body()
         pizza_type = kb.add_pizza_type(
             name=data.get("name"),
@@ -207,6 +229,7 @@ def create_app(ontology_path: str | Path | None = None, store_path: str | Path |
 
 
 if __name__ == "__main__":
+    # Start the local development server when this file is run directly.
     try:
         application = create_app()
     except OntologyError as error:
