@@ -411,23 +411,43 @@ class KnowledgeBase:
         }
 
     def pizza(self, name: str) -> dict:
-        """TODO (Task 4): everything we know about one pizza individual.
-
-        Return
-            {"name": "MargheritaPizza1", "label": "Margherita Pizza 1",
-             "type": "MargheritaPizza", "typeLabel": "Margherita Pizza",
-             "calories": 263,                     # None if unknown
-             "base": None, "baseLabel": None,     # e.g. "ThinAndCrispyBase", "Thin And Crispy Base"
-             "toppings": [{"name": "MozzarellaTopping", "label": "Mozzarella Topping",
-                           "category": "CheeseTopping"},
-                          {"name": "TomatoTopping", "label": "Tomato Topping",
-                           "category": "VegetableTopping"}],               # sorted by name
-             "addedByUser": False}                # True if the pizza is in self.added
-
-        Raise NotFound if `name` is not a pizza individual.
-        The base of a pizza is an individual (see add_pizza); report the class of that individual.
-        """
-        raise NotImplementedError("Task 4: KnowledgeBase.pizza()")
+        """Get one pizza's details, including its base type and topping categories."""
+        pizza = self.iri(name)
+        rows = self.query(f"""
+            SELECT DISTINCT ?pizza ?type ?calories ?baseType ?topping ?category WHERE {{
+                {PIZZA_PATTERN}
+                OPTIONAL {{
+                    ?pizza pizza:hasBase/rdf:type ?baseType .
+                    ?baseType rdfs:subClassOf+ pizza:PizzaBase .
+                    FILTER(isIRI(?baseType))
+                }}
+                OPTIONAL {{
+                    {TYPE_TOPPING_PATTERN}
+                    OPTIONAL {{ {TOPPING_CATEGORY_PATTERN} }}
+                }}
+            }}
+            ORDER BY ?type ?baseType ?category
+        """, pizza=pizza)
+        details = None
+        toppings = {}
+        for row in rows:
+            if details is None:
+                details = self._pizza_summary(row)
+                details["base"] = self.local(row.baseType)
+                details["baseLabel"] = self.label(row.baseType)
+                details["addedByUser"] = (pizza, None, None) in self.added
+            if row.topping is not None:
+                topping_name = self.local(row.topping)
+                if topping_name not in toppings:
+                    toppings[topping_name] = {
+                        "name": topping_name,
+                        "label": self.label(row.topping),
+                        "category": self.local(row.category),
+                    }
+        if details is None:
+            raise NotFound(f"No pizza named {name!r}.")
+        details["toppings"] = [toppings[topping] for topping in sorted(toppings)]
+        return details
 
     # ------------------------------------------------------------------ #
     # Part B: storing knowledge
