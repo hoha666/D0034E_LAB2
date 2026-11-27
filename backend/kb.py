@@ -36,6 +36,13 @@ TOPPING_CATEGORY_PATTERN = """
     FILTER(isIRI(?category))
 """
 
+# Toppings are required by OWL restrictions on the type or its superclasses.
+TYPE_TOPPING_PATTERN = """
+    ?type rdfs:subClassOf+ ?restriction .
+    ?restriction owl:onProperty pizza:hasTopping ; owl:someValuesFrom ?topping .
+    FILTER(isIRI(?topping))
+"""
+
 
 # --------------------------------------------------------------------------- #
 # Errors. The Flask app turns these into JSON error responses.
@@ -308,23 +315,44 @@ class KnowledgeBase:
                       key=lambda s: s["name"])
 
     def pizza_types(self) -> list[dict]:
-        """TODO (Task 2): all named pizza types (classes below pizza:NamedPizza).
-
-        Return a list sorted by name, e.g. for CapresePizza in tests/test_ontology.ttl:
-            {"name": "CapresePizza", "label": "Caprese Pizza",
-             "comment": "Mozzarella, tomato and basil",   # rdfs:comment, or None
-             "closed": True,   # True if the type has a closure axiom (owl:allValuesFrom on hasTopping)
-             "toppings": [{"name": "BasilTopping", "label": "Basil Topping"},
-                          {"name": "MozzarellaTopping", "label": "Mozzarella Topping"},
-                          {"name": "TomatoTopping", "label": "Tomato Topping"}]}   # sorted by name
-
-        The toppings are not plain triples. Each topping is an OWL restriction (a blank node):
-            pizza:MargheritaPizza rdfs:subClassOf
-                [ a owl:Restriction ; owl:onProperty pizza:hasTopping ;
-                  owl:someValuesFrom pizza:TomatoTopping ] .
-        Tip: one SPARQL row per (type, topping) is fine; group the rows in Python.
-        """
-        raise NotImplementedError("Task 2: KnowledgeBase.pizza_types()")
+        """List named pizza types, their required toppings and their closure status."""
+        rows = self.query(f"""
+            SELECT DISTINCT ?type ?comment ?topping ?closed WHERE {{
+                ?type rdfs:subClassOf+ pizza:NamedPizza .
+                FILTER(isIRI(?type) && ?type != pizza:NamedPizza)
+                OPTIONAL {{ ?type rdfs:comment ?comment }}
+                OPTIONAL {{ {TYPE_TOPPING_PATTERN} }}
+                BIND(EXISTS {{
+                    ?type rdfs:subClassOf+ ?closure .
+                    ?closure owl:onProperty pizza:hasTopping ; owl:allValuesFrom ?allowed .
+                }} AS ?closed)
+            }}
+            ORDER BY ?comment
+        """)
+        types = {}
+        for row in rows:
+            name = self.local(row.type)
+            if name not in types:
+                types[name] = {
+                    "name": name,
+                    "label": self.label(row.type),
+                    "comment": str(row.comment) if row.comment is not None else None,
+                    "closed": bool(row.closed),
+                    "toppings": {},
+                }
+            if row.topping is not None:
+                topping_name = self.local(row.topping)
+                types[name]["toppings"][topping_name] = {
+                    "name": topping_name,
+                    "label": self.label(row.topping),
+                }
+        result = []
+        for name in sorted(types):
+            entry = types[name]
+            toppings = entry["toppings"]
+            entry["toppings"] = [toppings[topping] for topping in sorted(toppings)]
+            result.append(entry)
+        return result
 
     def pizzas(self, topping: str | None = None, min_calories: int | None = None,
                max_calories: int | None = None, vegetarian: bool = False) -> list[dict]:
