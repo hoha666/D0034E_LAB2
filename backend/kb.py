@@ -29,6 +29,13 @@ NAME_RE = re.compile(r"^[A-Z][A-Za-z0-9_]*$")
 
 MAX_SPARQL_ROWS = 1000
 
+# The category is the named ancestor immediately below PizzaTopping.
+TOPPING_CATEGORY_PATTERN = """
+    ?topping rdfs:subClassOf* ?category .
+    ?category rdfs:subClassOf pizza:PizzaTopping .
+    FILTER(isIRI(?category))
+"""
+
 
 # --------------------------------------------------------------------------- #
 # Errors. The Flask app turns these into JSON error responses.
@@ -253,23 +260,36 @@ class KnowledgeBase:
     # Part A: retrieving knowledge (bases() and spiciness_levels() are given as examples)
     # ------------------------------------------------------------------ #
     def toppings(self) -> list[dict]:
-        """TODO (Task 1): all topping classes below pizza:PizzaTopping.
-
-        Return a list sorted by name with one dict per topping class:
-            {"name": "JalapenoPepperTopping", "label": "Jalapeno Pepper Topping",
-             "parent": "PepperTopping",        # the direct named superclass
-             "category": "VegetableTopping",   # the ancestor directly below PizzaTopping
-             "spiciness": "Hot"}               # or None
-
-        Hints:
-          * rdfs:subClassOf+ and rdfs:subClassOf* are SPARQL property paths
-            (one-or-more and zero-or-more steps).
-          * A superclass can be a blank node (an OWL restriction): FILTER(isIRI(?x)).
-          * Spiciness is stored as a restriction, see JalapenoPepperTopping:
-                rdfs:subClassOf [ owl:onProperty pizza:hasSpiciness ; owl:hasValue pizza:Hot ]
-          * bases() and spiciness_levels() show how to run a query and build the result.
-        """
-        raise NotImplementedError("Task 1: KnowledgeBase.toppings()")
+        """List topping classes with their named parent, category and spiciness."""
+        rows = self.query(f"""
+            SELECT DISTINCT ?topping ?parent ?category ?spiciness WHERE {{
+                ?topping rdfs:subClassOf ?parent .
+                ?parent rdfs:subClassOf* pizza:PizzaTopping .
+                FILTER(isIRI(?topping) && isIRI(?parent) && ?topping != pizza:PizzaTopping)
+                {TOPPING_CATEGORY_PATTERN}
+                FILTER(
+                    (?parent = pizza:PizzaTopping && ?category = ?topping) ||
+                    EXISTS {{ ?parent rdfs:subClassOf* ?category }}
+                )
+                OPTIONAL {{
+                    ?topping rdfs:subClassOf ?restriction .
+                    ?restriction owl:onProperty pizza:hasSpiciness ; owl:hasValue ?spiciness .
+                }}
+            }}
+            ORDER BY ?category ?parent ?spiciness
+        """)
+        toppings = {}
+        for row in rows:
+            name = self.local(row.topping)
+            if name not in toppings:
+                toppings[name] = {
+                    "name": name,
+                    "label": self.label(row.topping),
+                    "parent": self.local(row.parent),
+                    "category": self.local(row.category),
+                    "spiciness": self.local(row.spiciness),
+                }
+        return [toppings[name] for name in sorted(toppings)]
 
     def bases(self) -> list[dict]:
         rows = self.query("SELECT DISTINCT ?base WHERE { ?base rdfs:subClassOf+ pizza:PizzaBase }")
