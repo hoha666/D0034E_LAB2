@@ -46,7 +46,6 @@ ENDPOINTS = [
     {"method": "POST", "path": "/api/pizza-types", "description": "Add a named pizza type.",
      "body": {"name": "CapricciosaPizza", "toppings": ["MozzarellaTopping", "TomatoTopping", "HamTopping", "MushroomTopping"],
               "closed": True, "comment": "(optional)", "label": "(optional)"}},
-    {"method": "DELETE", "path": "/api/pizzas/<name>", "description": "Delete a pizza that was added through the API."},
 ]
 
 
@@ -165,11 +164,15 @@ def create_app(ontology_path: str | Path | None = None, store_path: str | Path |
     # ------------------------------------------------------------------ #
     @app.post("/api/pizzas")
     def post_pizza():
-        # TODO (Task 8): read the JSON body with json_body(), call kb.add_pizza(...) and
-        # return the new pizza as JSON with status 201 (Created). post_topping() below is
-        # an example. Errors raised by the knowledge base (InvalidInput, Conflict, ...) are
-        # turned into JSON error responses by handle_kb_error() above.
-        raise NotImplementedError("Task 8: POST /api/pizzas")
+        data = json_body()
+        pizza = kb.add_pizza(
+            name=data.get("name"),
+            type=data.get("type"),
+            calories=data.get("calories"),
+            base=data.get("base"),
+            label=data.get("label"),
+        )
+        return jsonify(pizza), 201
 
     @app.post("/api/toppings")
     def post_topping():
@@ -177,17 +180,22 @@ def create_app(ontology_path: str | Path | None = None, store_path: str | Path |
         topping = kb.add_topping(
             name=data.get("name"),
             parent=data.get("parent"),
-            spiciness=data.get("spiciness") or None,
-            label=data.get("label") or None,
+            spiciness=data.get("spiciness"),
+            label=data.get("label"),
         )
         return jsonify(topping), 201
 
     @app.post("/api/pizza-types")
     def post_pizza_type():
-        # TODO (Task 8): like post_pizza(), but for kb.add_pizza_type(). The body is
-        # {"name": ..., "toppings": [...], "closed": true/false, "comment": ...};
-        # "closed" defaults to true.
-        raise NotImplementedError("Task 8: POST /api/pizza-types")
+        data = json_body()
+        pizza_type = kb.add_pizza_type(
+            name=data.get("name"),
+            toppings=data.get("toppings"),
+            closed=data.get("closed", True),
+            comment=data.get("comment"),
+            label=data.get("label"),
+        )
+        return jsonify(pizza_type), 201
 
     @app.delete("/api/pizzas/<name>")
     def delete_pizza(name: str):

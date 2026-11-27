@@ -81,7 +81,7 @@ async function loadReferenceData() {
   fillSelect(document.querySelector("#add-topping-form [name=spiciness]"), state.spiciness, { keepFirst: true });
 
   document.getElementById("type-toppings").replaceChildren(
-    ...state.toppings.filter(t => t.category !== t.name).map(t =>
+    ...state.toppings.map(t =>
       el("label", { className: "checkbox" }, el("input", { type: "checkbox", name: "toppings", value: t.name }), t.label)));
 
   renderMenu();
@@ -134,14 +134,28 @@ async function showPizza(name) {
   const panel = document.getElementById("pizza-details");
   try {
     const pizza = await api(`/api/pizzas/${encodeURIComponent(name)}`);
-    // TODO (Task 9a): show the pizza's label, type, calories, base and toppings in the panel.
-    // Build elements with el() and chip() (renderMenu() is an example) and pass them to
-    // panel.replaceChildren(...). For now the raw JSON is shown.
-    // TODO (Task 10, optional): if pizza.addedByUser is true, also add a Delete button
-    // that calls deletePizza(pizza.name).
-    panel.replaceChildren(el("pre", { className: "mono" }, JSON.stringify(pizza, null, 2)));
+    if (selectedPizza !== name) return;
+
+    const calories = pizza.calories === null ? "Unknown" : `${pizza.calories} kcal`;
+    const toppings = pizza.toppings.map(topping => {
+      const category = state.toppings.find(item => item.name === topping.category);
+      const categoryLabel = category?.label ?? topping.category;
+      return chip(categoryLabel ? `${topping.label} (${categoryLabel})` : topping.label);
+    });
+    panel.replaceChildren(
+      el("h2", {}, pizza.label),
+      el("dl", {},
+        el("dt", {}, "Type"), el("dd", {}, pizza.typeLabel),
+        el("dt", {}, "Calories"), el("dd", {}, calories),
+        el("dt", {}, "Base"), el("dd", {}, pizza.baseLabel ?? "Not specified")),
+      el("h3", {}, "Toppings"),
+      toppings.length ? el("div", { className: "chips" }, toppings)
+        : el("p", { className: "muted" }, "No toppings specified."),
+    );
   } catch (error) {
-    panel.replaceChildren(el("p", { className: "muted" }, error.message));
+    if (selectedPizza === name) {
+      panel.replaceChildren(el("p", { className: "muted" }, error.message));
+    }
   }
 }
 
@@ -173,11 +187,15 @@ function renderMenu() {
 
 function renderToppingTree() {
   const children = name => state.toppings.filter(t => t.parent === name);
-  const branch = topping => el("li", {},
-    topping.label, topping.spiciness ? [" ", chip(topping.spiciness, topping.spiciness === "Hot" ? "hot" : "")] : null,
+  const spiciness = topping => topping.spiciness
+    ? chip(topping.spiciness, topping.spiciness === "Hot" ? "hot" : "")
+    : null;
+  const branch = topping => el("li", {}, topping.label, " ", spiciness(topping),
     children(topping.name).length ? el("ul", {}, children(topping.name).map(branch)) : null);
   document.getElementById("topping-tree").replaceChildren(...children("PizzaTopping").map(category =>
-    el("div", { className: "card tree" }, el("h3", {}, category.label), el("ul", {}, children(category.name).map(branch)))));
+    el("div", { className: "card tree" },
+      el("h3", {}, category.label, " ", spiciness(category)),
+      el("ul", {}, children(category.name).map(branch)))));
 }
 
 // --------------------------------------------------------------------------
@@ -215,10 +233,13 @@ async function submitForm(event, path, buildBody, describe) {
 
 document.getElementById("add-pizza-form").addEventListener("submit", event =>
   submitForm(event, "/api/pizzas", form => {
-    // TODO (Task 9b): return the JSON body for POST /api/pizzas built from the form
-    // fields name, type, calories and base. The add-topping form below is an example.
-    // Remember that calories must be sent as a number and an empty base as null.
-    throw new Error("Task 9b: the add-pizza form is not implemented yet");
+    const data = formData(form);
+    return {
+      name: data.name.trim(),
+      type: data.type,
+      calories: Number(data.calories),
+      base: data.base || null,
+    };
   }, pizza => `Added pizza ${pizza.label} (${pizza.typeLabel}, ${pizza.calories} kcal).`));
 
 document.getElementById("add-topping-form").addEventListener("submit", event =>
@@ -229,10 +250,13 @@ document.getElementById("add-topping-form").addEventListener("submit", event =>
 
 document.getElementById("add-type-form").addEventListener("submit", event =>
   submitForm(event, "/api/pizza-types", form => {
-    // TODO (Task 9c): return the JSON body for POST /api/pizza-types:
-    //   {name, comment, toppings: [names of the checked boxes], closed: true/false}
-    // Hint: form.querySelectorAll("[name=toppings]:checked") and form.elements.closed.checked
-    throw new Error("Task 9c: the add-pizza-type form is not implemented yet");
+    const data = new FormData(form);
+    return {
+      name: data.get("name").trim(),
+      comment: data.get("comment").trim() || null,
+      toppings: data.getAll("toppings"),
+      closed: form.elements.closed.checked,
+    };
   }, type => `Added pizza type ${type.label} with ${type.toppings.length} topping(s).`));
 
 // --------------------------------------------------------------------------

@@ -22,12 +22,14 @@ from pathlib import Path
 from rdflib import BNode, Graph, Literal, Namespace, URIRef
 from rdflib.collection import Collection
 from rdflib.namespace import OWL, RDF, RDFS, XSD
+from rdflib.plugins.sparql import prepareQuery
 
 # Local names of new entities must look like the ones in the ontology,
 # e.g. "MargheritaPizza3" or "BasilTopping".
 NAME_RE = re.compile(r"[A-Z][A-Za-z0-9_]*")
 
 MAX_SPARQL_ROWS = 1000
+SPARQL_PARSE_LOCK = threading.Lock()
 
 # The category is the named ancestor immediately below PizzaTopping.
 TOPPING_CATEGORY_PATTERN = """
@@ -222,7 +224,10 @@ class KnowledgeBase:
         has to be pasted into the query string:
             kb.query("SELECT ?x WHERE { ?x a ?type }", type=kb.iri("MargheritaPizza"))
         """
-        return self.graph.query(sparql, initNs=self.prefixes, initBindings=bindings)
+        # RDFLib shares one parser across the server's request threads.
+        with SPARQL_PARSE_LOCK:
+            query = prepareQuery(sparql, initNs=self.prefixes)
+        return self.graph.query(query, initBindings=bindings)
 
     def ask(self, sparql: str, **bindings) -> bool:
         return bool(self.query(sparql, **bindings).askAnswer)
