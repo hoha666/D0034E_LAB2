@@ -25,7 +25,7 @@ from rdflib.namespace import OWL, RDF, RDFS, XSD
 
 # Local names of new entities must look like the ones in the ontology,
 # e.g. "MargheritaPizza3" or "BasilTopping".
-NAME_RE = re.compile(r"^[A-Z][A-Za-z0-9_]*$")
+NAME_RE = re.compile(r"[A-Z][A-Za-z0-9_]*")
 
 MAX_SPARQL_ROWS = 1000
 
@@ -230,16 +230,18 @@ class KnowledgeBase:
     def exists(self, name: str) -> bool:
         """Is the local name already used anywhere in the graph?"""
         term = self.iri(name)
-        return (term, None, None) in self.graph or (None, None, term) in self.graph
+        return any(pattern in self.graph for pattern in (
+            (term, None, None), (None, term, None), (None, None, term),
+        ))
 
     def is_subclass_of(self, cls: URIRef, ancestor: URIRef, strict: bool = True) -> bool:
         path = "rdfs:subClassOf+" if strict else "rdfs:subClassOf*"
         return self.ask(f"ASK {{ ?cls {path} ?ancestor }}", cls=cls, ancestor=ancestor)
 
     def _check_new_name(self, name, what: str) -> URIRef:
-        if not isinstance(name, str) or not NAME_RE.match(name):
+        if not isinstance(name, str) or not NAME_RE.fullmatch(name):
             raise InvalidInput(
-                f"Invalid {what} name {name!r}: use letters and digits only, "
+                f"Invalid {what} name {name!r}: use letters, digits or underscores, "
                 "starting with a capital letter (e.g. 'MargheritaPizza3')."
             )
         if self.exists(name):
@@ -248,7 +250,7 @@ class KnowledgeBase:
 
     def _check_class(self, name, ancestor: str, what: str) -> URIRef:
         """Check that `name` is a class below `ancestor` (e.g. a PizzaTopping)."""
-        if not isinstance(name, str) or not NAME_RE.match(name):
+        if not isinstance(name, str) or not NAME_RE.fullmatch(name):
             raise InvalidInput(f"Invalid {what}: {name!r}.")
         cls = self.iri(name)
         if not self.is_subclass_of(cls, self.iri(ancestor)):
@@ -256,19 +258,26 @@ class KnowledgeBase:
         return cls
 
     def _commit(self, new: Graph) -> None:
-        """Add new triples to the knowledge base and save them to disk."""
+        """Save the updated store before publishing the new triples to readers."""
         with self.lock:
-            self.graph += new
-            self.added += new
-            self.save()
+            added = self.added + new
+            graph = self.graph + new
+            self.save(added)
+            self.added = added
+            self.graph = graph
 
-    def save(self) -> None:
+    def save(self, graph: Graph | None = None) -> None:
         """Write the added knowledge to the store file (Turtle)."""
         with self.lock:
+            if graph is None:
+                graph = self.added
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.store_path.with_suffix(self.store_path.suffix + ".tmp")
-            self.added.serialize(destination=tmp, format="turtle")
-            tmp.replace(self.store_path)
+            try:
+                graph.serialize(destination=tmp, format="turtle")
+                tmp.replace(self.store_path)
+            finally:
+                tmp.unlink(missing_ok=True)
 
     # ------------------------------------------------------------------ #
     # Part A: retrieving knowledge (bases() and spiciness_levels() are given as examples)
@@ -452,70 +461,111 @@ class KnowledgeBase:
     # ------------------------------------------------------------------ #
     # Part B: storing knowledge
     # ------------------------------------------------------------------ #
+    @staticmethod
+    def _entity_label(name: str, label) -> Literal:
+        if label is not None and not isinstance(label, str):
+            raise InvalidInput("Label must be a string.")
+        return Literal(label or split_camel(name))
+
+    @staticmethod
+    def _add_restriction(graph: Graph, cls, property_iri, quantifier, filler) -> None:
+        """Add one OWL restriction to a class."""
+        restriction = BNode()
+        graph.add((cls, RDFS.subClassOf, restriction))
+        graph.add((restriction, RDF.type, OWL.Restriction))
+        graph.add((restriction, OWL.onProperty, property_iri))
+        graph.add((restriction, quantifier, filler))
+
     def add_pizza(self, name, type, calories, base=None, label=None) -> dict:
-        """TODO (Task 5): add a pizza individual and return self.pizza(name).
+        """Store a pizza individual and, when selected, its own base individual."""
+        with self.lock:
+            pizza = self._check_new_name(name, "pizza")
+            pizza_type = self._check_class(type, "NamedPizza", "pizza type")
+            pizza_label = self._entity_label(name, label)
+            if isinstance(calories, str):
+                try:
+                    calories = int(calories)
+                except ValueError:
+                    calories = None
+            if not isinstance(calories, int) or isinstance(calories, bool) or calories < 0:
+                raise InvalidInput("Calories must be a non-negative whole number.")
 
-        add_pizza("MargheritaPizza3", "MargheritaPizza", 250, base="ThinAndCrispyBase")
-        must store
+            if base is not None:
+                base_type = self._check_class(base, "PizzaBase", "pizza base")
+                base_individual = self._check_new_name(f"{name}Base", "pizza base individual")
 
-            pizza:MargheritaPizza3 a owl:NamedIndividual, pizza:MargheritaPizza ;
-                rdfs:label "Margherita Pizza 3" ;
-                pizza:hasCaloricContent "250"^^xsd:integer ;
-                pizza:hasBase pizza:MargheritaPizza3Base .
-            pizza:MargheritaPizza3Base a owl:NamedIndividual, pizza:ThinAndCrispyBase .
+            new = Graph()
+            new.add((pizza, RDF.type, OWL.NamedIndividual))
+            new.add((pizza, RDF.type, pizza_type))
+            new.add((pizza, RDFS.label, pizza_label))
+            new.add((pizza, self.ns.hasCaloricContent, Literal(calories, datatype=XSD.integer)))
+            if base is not None:
+                new.add((pizza, self.ns.hasBase, base_individual))
+                new.add((base_individual, RDF.type, OWL.NamedIndividual))
+                new.add((base_individual, RDF.type, base_type))
 
-        Validation (raise InvalidInput / Conflict, nothing may be stored on failure):
-          * name: valid and not used before        -> self._check_new_name()
-          * type: a class below pizza:NamedPizza   -> self._check_class()
-          * calories: a whole number >= 0 (not a bool; the string "250" is accepted)
-          * base (optional): a class below pizza:PizzaBase
-          * label (optional): defaults to split_camel(name)
-
-        Put the new triples in a fresh Graph() and pass it to self._commit(),
-        which adds them to the knowledge base and saves them to disk.
-        """
-        raise NotImplementedError("Task 5: KnowledgeBase.add_pizza()")
+            self._commit(new)
+            return self.pizza(name)
 
     def add_topping(self, name, parent, spiciness=None, label=None) -> dict:
-        """TODO (Task 6): add a topping class and return its entry from self.toppings().
+        """Store a topping class with its parent and optional spiciness restriction."""
+        with self.lock:
+            topping = self._check_new_name(name, "topping")
+            topping_label = self._entity_label(name, label)
+            parent_class = (self.ns.PizzaTopping if parent == "PizzaTopping"
+                            else self._check_class(parent, "PizzaTopping", "parent topping"))
+            if spiciness is not None:
+                levels = [level["name"] for level in self.spiciness_levels()]
+                if spiciness not in levels:
+                    raise InvalidInput(f"Unknown spiciness level {spiciness!r}.")
 
-        add_topping("HabaneroPepperTopping", "VegetableTopping", spiciness="Hot") must store
+            new = Graph()
+            new.add((topping, RDF.type, OWL.Class))
+            new.add((topping, RDFS.label, topping_label))
+            new.add((topping, RDFS.subClassOf, parent_class))
+            if spiciness is not None:
+                self._add_restriction(new, topping, self.ns.hasSpiciness,
+                                      OWL.hasValue, self.iri(spiciness))
 
-            pizza:HabaneroPepperTopping a owl:Class ;
-                rdfs:label "Habanero Pepper Topping" ;
-                rdfs:subClassOf pizza:VegetableTopping ,
-                    [ a owl:Restriction ; owl:onProperty pizza:hasSpiciness ; owl:hasValue pizza:Hot ] .
-
-        Validation: a valid new name; parent is PizzaTopping itself or a class below it;
-        spiciness (optional) is one of self.spiciness_levels().
-        A restriction is a blank node: BNode().
-        """
-        raise NotImplementedError("Task 6: KnowledgeBase.add_topping()")
+            self._commit(new)
+            return next(entry for entry in self.toppings() if entry["name"] == name)
 
     def add_pizza_type(self, name, toppings, closed=True, comment=None, label=None) -> dict:
-        """TODO (Task 7): add a named pizza type and return its entry from self.pizza_types().
+        """Store a named pizza type with required toppings and optional closure."""
+        with self.lock:
+            pizza_type = self._check_new_name(name, "pizza type")
+            pizza_label = self._entity_label(name, label)
+            if not isinstance(toppings, list) or not toppings:
+                raise InvalidInput("Toppings must be a non-empty list.")
+            topping_classes = [self._check_class(topping, "PizzaTopping", "topping")
+                               for topping in toppings]
+            if len(set(topping_classes)) != len(topping_classes):
+                raise InvalidInput("Toppings must not contain duplicates.")
+            if not isinstance(closed, bool):
+                raise InvalidInput("Closed must be true or false.")
+            if comment is not None and not isinstance(comment, str):
+                raise InvalidInput("Comment must be a string.")
 
-        add_pizza_type("OlivaPizza", ["MozzarellaTopping", "TomatoTopping", "OliveTopping"],
-                       closed=True, comment="Mozzarella, tomato and olives")
-        must store the same pattern that Protégé wrote for MargheritaPizza:
+            new = Graph()
+            new.add((pizza_type, RDF.type, OWL.Class))
+            new.add((pizza_type, RDFS.label, pizza_label))
+            new.add((pizza_type, RDFS.subClassOf, self.ns.NamedPizza))
+            if comment is not None:
+                new.add((pizza_type, RDFS.comment, Literal(comment)))
+            for topping in topping_classes:
+                self._add_restriction(new, pizza_type, self.ns.hasTopping,
+                                      OWL.someValuesFrom, topping)
+            if closed:
+                union = BNode()
+                members = BNode()
+                new.add((union, RDF.type, OWL.Class))
+                new.add((union, OWL.unionOf, members))
+                Collection(new, members, topping_classes)
+                self._add_restriction(new, pizza_type, self.ns.hasTopping,
+                                      OWL.allValuesFrom, union)
 
-            pizza:OlivaPizza a owl:Class ;
-                rdfs:label "Oliva Pizza" ;
-                rdfs:comment "Mozzarella, tomato and olives" ;
-                rdfs:subClassOf pizza:NamedPizza ,
-                    [ a owl:Restriction ; owl:onProperty pizza:hasTopping ;
-                      owl:someValuesFrom pizza:MozzarellaTopping ] ,
-                    ...one such restriction per topping... ,
-                    # the closure axiom, only if closed is True:
-                    [ a owl:Restriction ; owl:onProperty pizza:hasTopping ;
-                      owl:allValuesFrom [ a owl:Class ;
-                          owl:unionOf ( pizza:MozzarellaTopping pizza:TomatoTopping pizza:OliveTopping ) ] ] .
-
-        Validation: a valid new name; toppings is a non-empty list without duplicates
-        and every element is a class below pizza:PizzaTopping.
-        Hint: Collection(graph, BNode(), [a, b, c]) builds the RDF list ( a b c ) in graph.
-        """
-        raise NotImplementedError("Task 7: KnowledgeBase.add_pizza_type()")
+            self._commit(new)
+            return next(entry for entry in self.pizza_types() if entry["name"] == name)
 
     def delete_pizza(self, name: str) -> None:
         """TODO (Task 10, optional): delete a pizza that was added through the API.
