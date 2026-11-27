@@ -1,6 +1,6 @@
-# Lab 2 Part 2 — Five Code Walkthroughs for the Oral Exam
+# Lab 2 Part 2 — Ten Code Walkthroughs for the Oral Exam
 
-These five areas cover the main changes you should be ready to explain. The line numbers match commit **ab53dbe**. I compared it with the original starter commit **23f7551**. Read each excerpt first, then explain the numbered steps aloud. The examples use **Margherita Pizza 1** for reading and **Study Pizza** for writing.
+Sections 1–5 cover the main Part 2 changes. Sections 6–10 cover the shared query helper and more code you can be asked to explain. The code line numbers match commit **ab53dbe** and the starter is commit **23f7551**. Read each excerpt first, then explain the numbered steps aloud.
 
 ## 1. Search for pizzas with combined filters
 
@@ -294,3 +294,240 @@ document.getElementById("add-type-form").addEventListener("submit", event =>
 - **218–221.** Forward the optional comment and label. Return the created entity as JSON with HTTP **201 Created**. If validation raises a knowledge base error, the shared error handler returns the error as JSON with its HTTP status. [Flask error handler](../backend/app.py#L82)
 
 **Practice question.** Where does the writing happen? JavaScript sends the form data, Flask reads it and delegates the call, and the knowledge base validates it and saves the RDF triples. Walk through it with a new type named `StudyPizza` using mozzarella and tomato.
+
+## 6. Run a SPARQL query with prefixes and bindings
+
+[backend/kb.py, line 230](../backend/kb.py#L230) · **Shared by the read operations**
+
+**What came from the starter.** The `query()` signature, namespace prefixes, keyword bindings, and `ask()` wrapper were already there. The starter passed the SPARQL string and both sets of options straight to `self.graph.query()`. The original walkthrough focused on the features we built, which left out this shared helper.
+
+**What we changed.** In commit `ef0ba95`, we added explicit query preparation and a shared lock around that preparation step.
+
+```python
+    def query(self, sparql: str, **bindings):
+        """Run a SPARQL query with the standard prefixes.
+
+        Keyword arguments are bound to SPARQL variables, so user input never
+        has to be pasted into the query string:
+            kb.query("SELECT ?x WHERE { ?x a ?type }", type=kb.iri("MargheritaPizza"))
+        """
+        # RDFLib shares one parser across the server's request threads.
+        with SPARQL_PARSE_LOCK:
+            query = prepareQuery(sparql, initNs=self.prefixes)
+        return self.graph.query(query, initBindings=bindings)
+
+    def ask(self, sparql: str, **bindings) -> bool:
+        # Return the yes-or-no answer from a SPARQL ASK query.
+        return bool(self.query(sparql, **bindings).askAnswer)
+```
+
+- **230.** `sparql` is the query text. `**bindings` collects named arguments into a dictionary. For example, `pizza=some_iri` makes the value available to SPARQL as `?pizza`.
+- **231–236.** The docstring shows how a caller can pass a type identifier separately from the query text. The RDF term stays a value while the query text stays fixed.
+- **237–238.** Acquire the module-level lock so two request threads cannot prepare SPARQL at the same time. [Lock declaration](../backend/kb.py#L32)
+- **239.** Parse and prepare the SPARQL with the prefixes defined for this knowledge base. For example, `pizza:NamedPizza` resolves through the namespace loaded from the ontology.
+- **240.** After releasing the lock, run the prepared query against the combined graph. `initBindings` supplies the starting values of variables.
+- **242–244.** The `ask()` wrapper calls the same helper and returns the yes-or-no result of an `ASK` query. The class checker uses it to test whether there is a subclass path.
+
+**Practice question.** What did you add to a helper that was already given? We kept the existing prefixes and variable binding behavior and serialized the parsing step with a lock. Query execution starts after the lock is released.
+
+## 7. Build the topping tree from class relationships
+
+[backend/kb.py, line 305](../backend/kb.py#L305) · **Task 1**
+
+**What we added.** We filled in the starter's topping-list function. The ontology supplies the subclass links, and our code reads them to produce the data for the tree and the form choices.
+
+```python
+    def toppings(self) -> list[dict]:
+        """List topping classes with their named parent, category and spiciness."""
+        rows = self.query(f"""
+            SELECT DISTINCT ?topping ?parent ?category ?spiciness WHERE {{
+                ?topping rdfs:subClassOf ?parent .
+                ?parent rdfs:subClassOf* pizza:PizzaTopping .
+                FILTER(isIRI(?topping) && isIRI(?parent) && ?topping != pizza:PizzaTopping)
+                {TOPPING_CATEGORY_PATTERN}
+                FILTER(
+                    (?parent = pizza:PizzaTopping && ?category = ?topping) ||
+                    EXISTS {{ ?parent rdfs:subClassOf* ?category }}
+                )
+                OPTIONAL {{
+                    ?topping rdfs:subClassOf ?restriction .
+                    ?restriction owl:onProperty pizza:hasSpiciness ; owl:hasValue ?spiciness .
+                }}
+            }}
+            ORDER BY ?category ?parent ?spiciness
+        """)
+        # Several rows can describe the same topping, so keep one entry per name.
+        toppings = {}
+        for row in rows:
+            name = self.local(row.topping)
+            if name not in toppings:
+                toppings[name] = {
+                    "name": name,
+                    "label": self.label(row.topping),
+                    "parent": self.local(row.parent),
+                    "category": self.local(row.category),
+                    "spiciness": self.local(row.spiciness),
+                }
+        return [toppings[name] for name in sorted(toppings)]
+```
+
+- **305–308.** Request rows that contain a topping, its direct parent, its category, and its optional spiciness.
+- **309–311.** Follow one subclass link to find the direct parent. That parent can be `PizzaTopping` itself or a class below it. Keep named toppings and parents, and exclude the root from the result.
+- **312–316.** The shared category pattern finds a named class directly below the root. If a topping is already directly below the root, it is its own category. Otherwise, the category must be reachable from the direct parent. [Shared category pattern](../backend/kb.py#L35)
+- **317–320.** If the topping has an OWL restriction on `hasSpiciness` with a fixed value, read that value. The optional block keeps toppings that have no declared spiciness.
+- **321–323.** Close the query and order the rows by category, parent, and spiciness before processing them.
+- **324–335.** Keep one result per topping local name. Convert its identifier to a display label and save the direct parent, the top-level category, and the optional spiciness.
+- **336.** Return the results sorted by topping name.
+
+**Practice question.** How can one topping have two different values for parent and category? For a hierarchy such as `JalapenoPepperTopping → PepperTopping → VegetableTopping`, Pepper is the immediate parent and Vegetable is the top-level category. [Topping hierarchy test](../tests/test_api.py#L55)
+
+## 8. List the pizza types shown on the menu
+
+[backend/kb.py, line 356](../backend/kb.py#L356) · **Task 2**
+
+**What we added.** We implemented the query that reads the menu definitions and grouped the results into one object per pizza type.
+
+```python
+    def pizza_types(self) -> list[dict]:
+        """List named pizza types, their required toppings and their closure status."""
+        # A hasTopping restriction with allValuesFrom marks the type as closed.
+        rows = self.query(f"""
+            SELECT DISTINCT ?type ?comment ?topping ?closed WHERE {{
+                ?type rdfs:subClassOf+ pizza:NamedPizza .
+                FILTER(isIRI(?type) && ?type != pizza:NamedPizza)
+                OPTIONAL {{ ?type rdfs:comment ?comment }}
+                OPTIONAL {{ {TYPE_TOPPING_PATTERN} }}
+                BIND(EXISTS {{
+                    ?type rdfs:subClassOf+ ?closure .
+                    ?closure owl:onProperty pizza:hasTopping ; owl:allValuesFrom ?allowed .
+                }} AS ?closed)
+            }}
+            ORDER BY ?comment
+        """)
+        # Group rows by pizza type and collect unique toppings under each type.
+        types = {}
+        for row in rows:
+            name = self.local(row.type)
+            if name not in types:
+                types[name] = {
+                    "name": name,
+                    "label": self.label(row.type),
+                    "comment": str(row.comment) if row.comment is not None else None,
+                    "closed": bool(row.closed),
+                    "toppings": {},
+                }
+            if row.topping is not None:
+                topping_name = self.local(row.topping)
+                types[name]["toppings"][topping_name] = {
+                    "name": topping_name,
+                    "label": self.label(row.topping),
+                }
+        result = []
+        for name in sorted(types):
+            entry = types[name]
+            toppings = entry["toppings"]
+            entry["toppings"] = [toppings[topping] for topping in sorted(toppings)]
+            result.append(entry)
+        return result
+```
+
+- **356–362.** Retrieve named classes one or more subclass links below `NamedPizza`. Each result can carry a type, a comment, a topping, and a Boolean closure flag.
+- **363–364.** Get the description and required toppings when present. If either is missing, the type can still appear.
+- **365–368.** `EXISTS` tests whether a `hasTopping` restriction uses `allValuesFrom`. `BIND` stores that yes-or-no result in the SPARQL variable `?closed`.
+- **369–371.** Close the pattern and execute the query with the requested row ordering.
+- **372–383.** Group rows by type name. Create the shared fields on the first row, and use a dictionary to collect the type's toppings.
+- **384–389.** If a row carries a topping, store it under its name. Repeated rows for that topping use the same dictionary key.
+- **390–396.** Iterate over the types in name order and convert each topping dictionary into a sorted list before returning the menu.
+
+**Practice question.** How do you read the menu's `closed` flag? The query looks for an `allValuesFrom` restriction on `hasTopping`. The separate `someValuesFrom` restrictions identify which toppings the type requires. [Menu test](../tests/test_api.py#L78)
+
+## 9. Add a topping class with optional spiciness
+
+[backend/kb.py, line 543](../backend/kb.py#L543) · **Task 6**
+
+**What we added.** We implemented topping creation in the knowledge base. The starter already had an example Flask route for this operation.
+
+```python
+    def add_topping(self, name, parent, spiciness=None, label=None) -> dict:
+        """Store a topping class with its parent and optional spiciness restriction."""
+        with self.lock:
+            topping = self._check_new_name(name, "topping")
+            topping_label = self._entity_label(name, label)
+            parent_class = (self.ns.PizzaTopping if parent == "PizzaTopping"
+                            else self._check_class(parent, "PizzaTopping", "parent topping"))
+            if spiciness is not None:
+                levels = [level["name"] for level in self.spiciness_levels()]
+                if spiciness not in levels:
+                    raise InvalidInput(f"Unknown spiciness level {spiciness!r}.")
+
+            new = Graph()
+            new.add((topping, RDF.type, OWL.Class))
+            new.add((topping, RDFS.label, topping_label))
+            new.add((topping, RDFS.subClassOf, parent_class))
+            if spiciness is not None:
+                # Give the topping class a fixed spiciness value.
+                self._add_restriction(new, topping, self.ns.hasSpiciness,
+                                      OWL.hasValue, self.iri(spiciness))
+
+            self._commit(new)
+            return next(entry for entry in self.toppings() if entry["name"] == name)
+```
+
+- **543–547.** Take the write lock, check that the new name is available, and choose the readable label. If the caller leaves the label blank, the helper derives one from the name.
+- **548–549.** Accept `PizzaTopping` itself as the parent, or validate that the chosen parent is below it. The explicit root case matters because `_check_class()` normally checks for a strict subclass.
+- **550–553.** When spiciness is supplied, compare it with the levels defined in the loaded ontology. Reject a value the ontology does not provide.
+- **555–558.** Start a small graph for the new triples. Declare the topping an OWL **class**, give it a label, and attach it to the chosen parent as a subclass.
+- **559–562.** If the user supplied a heat level, add a `hasValue` restriction for `hasSpiciness`. This records a specific value such as the named individual `Hot`.
+- **564–565.** Commit the added triples with the shared storage logic and find the newly created topping in the normal topping list.
+
+**Practice question.** What triples would you create for a new pepper topping? A class declaration, a label, and a subclass link to its parent. A supplied heat level adds a fixed-value restriction. [Topping creation test](../tests/test_api.py#L219)
+
+## 10. Render the selected pizza in the browser
+
+[frontend/app.js, line 130](../frontend/app.js#L130) · **Task 9a**
+
+**What we added.** The starter highlighted the row, fetched the selected pizza, and printed its raw JSON. We added a structured details panel and checks that keep a late response from overwriting a different selection.
+
+```javascript
+async function showPizza(name) {
+  selectedPizza = name;
+  document.querySelectorAll("#pizza-table tbody tr").forEach(row =>
+    row.classList.toggle("selected", row.dataset.name === name));
+  const panel = document.getElementById("pizza-details");
+  try {
+    const pizza = await api(`/api/pizzas/${encodeURIComponent(name)}`);
+    if (selectedPizza !== name) return;
+
+    const calories = pizza.calories === null ? "Unknown" : `${pizza.calories} kcal`;
+    const toppings = pizza.toppings.map(topping => {
+      const category = state.toppings.find(item => item.name === topping.category);
+      const categoryLabel = category?.label ?? topping.category;
+      return chip(categoryLabel ? `${topping.label} (${categoryLabel})` : topping.label);
+    });
+    panel.replaceChildren(
+      el("h2", {}, pizza.label),
+      el("dl", {},
+        el("dt", {}, "Type"), el("dd", {}, pizza.typeLabel),
+        el("dt", {}, "Calories"), el("dd", {}, calories),
+        el("dt", {}, "Base"), el("dd", {}, pizza.baseLabel ?? "Not specified")),
+      el("h3", {}, "Toppings"),
+      toppings.length ? el("div", { className: "chips" }, toppings)
+        : el("p", { className: "muted" }, "No toppings specified."),
+    );
+  } catch (error) {
+    if (selectedPizza === name) {
+      panel.replaceChildren(el("p", { className: "muted" }, error.message));
+    }
+  }
+}
+```
+
+- **130–134.** Record the selected name, highlight only its row, and get the element that will show the details. The starter already handled this setup.
+- **135–137.** Request the pizza by its name, encoded for the URL. After the request comes back, compare the requested name with the current selection. If the user has moved to a different pizza, skip this update.
+- **139.** Show `Unknown` when calories are missing. Otherwise, display the value in kcal.
+- **140–144.** Make one chip per topping. Look up the readable category label in the data already loaded by the frontend, and fall back to the category name if needed.
+- **145–150.** Replace the panel contents with the pizza label and the type, calories, and base fields. Show `Not specified` if the base label is missing.
+- **151–154.** Display the topping chips or a message when the list is empty.
+- **155–160.** Show a request error only if its pizza is still selected. Both the success and error paths check the selection before updating the panel.
+
+**Practice question.** What problem does line 137 solve? If you click pizza A and then pizza B, the response for A can arrive last. The check lets the panel keep showing the current selection, B.
