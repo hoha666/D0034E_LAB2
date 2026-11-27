@@ -45,6 +45,7 @@ TYPE_TOPPING_PATTERN = """
     FILTER(isIRI(?topping))
 """
 
+# Match an individual to its named pizza type and read calories if present.
 PIZZA_PATTERN = """
     ?pizza a ?type .
     ?type rdfs:subClassOf+ pizza:NamedPizza .
@@ -277,6 +278,7 @@ class KnowledgeBase:
     def _commit(self, new: Graph) -> None:
         """Save the updated store before publishing the new triples to readers."""
         with self.lock:
+            # Build new graphs so a failed save leaves the active graphs intact.
             added = self.added + new
             graph = self.graph + new
             self.save(added)
@@ -319,6 +321,7 @@ class KnowledgeBase:
             }}
             ORDER BY ?category ?parent ?spiciness
         """)
+        # Several rows can describe the same topping, so keep one entry per name.
         toppings = {}
         for row in rows:
             name = self.local(row.topping)
@@ -352,6 +355,7 @@ class KnowledgeBase:
 
     def pizza_types(self) -> list[dict]:
         """List named pizza types, their required toppings and their closure status."""
+        # A hasTopping restriction with allValuesFrom marks the type as closed.
         rows = self.query(f"""
             SELECT DISTINCT ?type ?comment ?topping ?closed WHERE {{
                 ?type rdfs:subClassOf+ pizza:NamedPizza .
@@ -365,6 +369,7 @@ class KnowledgeBase:
             }}
             ORDER BY ?comment
         """)
+        # Group rows by pizza type and collect unique toppings under each type.
         types = {}
         for row in rows:
             name = self.local(row.type)
@@ -393,9 +398,11 @@ class KnowledgeBase:
     def pizzas(self, topping: str | None = None, min_calories: int | None = None,
                max_calories: int | None = None, vegetarian: bool = False) -> list[dict]:
         """Search pizza individuals with combinable topping and calorie filters."""
+        # Add only the requested filters, then apply them together in one query.
         filters = []
         bindings = {}
         if topping is not None:
+            # A topping can match the selected class itself or any subclass.
             bindings["wanted"] = self._check_class(topping, "PizzaTopping", "topping")
             filters.append(f"""
                 FILTER EXISTS {{
@@ -410,7 +417,7 @@ class KnowledgeBase:
             bindings["maximum"] = Literal(max_calories)
             filters.append("FILTER(?calories <= ?maximum)")
         if vegetarian:
-            # A pizza passes if it has no known topping outside these two categories.
+            # Reject the pizza if the inner test finds a topping outside cheese or vegetables.
             filters.append(f"""
                 FILTER NOT EXISTS {{
                     {TYPE_TOPPING_PATTERN}
@@ -458,6 +465,7 @@ class KnowledgeBase:
             }}
             ORDER BY ?type ?baseType ?category
         """, pizza=pizza)
+        # A pizza can span several result rows, one for each matching topping.
         details = None
         toppings = {}
         for row in rows:
@@ -524,6 +532,7 @@ class KnowledgeBase:
             new.add((pizza, RDFS.label, pizza_label))
             new.add((pizza, self.ns.hasCaloricContent, Literal(calories, datatype=XSD.integer)))
             if base is not None:
+                # Link to a separate base individual and assign its base class.
                 new.add((pizza, self.ns.hasBase, base_individual))
                 new.add((base_individual, RDF.type, OWL.NamedIndividual))
                 new.add((base_individual, RDF.type, base_type))

@@ -213,6 +213,7 @@ def create_app(ontology_path: str | Path | None = None, store_path: str | Path |
         pizza_type = kb.add_pizza_type(
             name=data.get("name"),
             toppings=data.get("toppings"),
+            # Default to closed only when the key is missing, preserving false.
             closed=data.get("closed", True),
             comment=data.get("comment"),
             label=data.get("label"),
