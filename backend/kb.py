@@ -43,6 +43,13 @@ TYPE_TOPPING_PATTERN = """
     FILTER(isIRI(?topping))
 """
 
+PIZZA_PATTERN = """
+    ?pizza a ?type .
+    ?type rdfs:subClassOf+ pizza:NamedPizza .
+    FILTER(isIRI(?pizza) && isIRI(?type))
+    OPTIONAL { ?pizza pizza:hasCaloricContent ?calories }
+"""
+
 
 # --------------------------------------------------------------------------- #
 # Errors. The Flask app turns these into JSON error responses.
@@ -356,28 +363,52 @@ class KnowledgeBase:
 
     def pizzas(self, topping: str | None = None, min_calories: int | None = None,
                max_calories: int | None = None, vegetarian: bool = False) -> list[dict]:
-        """TODO (Task 3): pizza individuals, optionally filtered.
+        """Search pizza individuals with combinable topping and calorie filters."""
+        filters = []
+        bindings = {}
+        if topping is not None:
+            bindings["wanted"] = self._check_class(topping, "PizzaTopping", "topping")
+            filters.append(f"""
+                FILTER EXISTS {{
+                    {TYPE_TOPPING_PATTERN}
+                    ?topping rdfs:subClassOf* ?wanted .
+                }}
+            """)
+        if min_calories is not None:
+            bindings["minimum"] = Literal(min_calories)
+            filters.append("FILTER(?calories >= ?minimum)")
+        if max_calories is not None:
+            bindings["maximum"] = Literal(max_calories)
+            filters.append("FILTER(?calories <= ?maximum)")
+        if vegetarian:
+            # A pizza passes if it has no known topping outside these two categories.
+            filters.append(f"""
+                FILTER NOT EXISTS {{
+                    {TYPE_TOPPING_PATTERN}
+                    FILTER NOT EXISTS {{
+                        ?topping rdfs:subClassOf* ?vegetarianCategory .
+                        VALUES ?vegetarianCategory {{ pizza:CheeseTopping pizza:VegetableTopping }}
+                    }}
+                }}
+            """)
 
-        Return a list sorted by name:
-            {"name": "MargheritaPizza1", "label": "Margherita Pizza 1",
-             "type": "MargheritaPizza", "typeLabel": "Margherita Pizza", "calories": 263}
+        rows = self.query(f"""
+            SELECT DISTINCT ?pizza ?type ?calories WHERE {{
+                {PIZZA_PATTERN}
+                {" ".join(filters)}
+            }}
+        """, **bindings)
+        return sorted((self._pizza_summary(row) for row in rows), key=lambda pizza: pizza["name"])
 
-        Filters (all optional, they can be combined):
-          topping      -- only pizzas whose type has this topping or a topping below it:
-                          "MeatTopping" must also match pizzas with PepperoniTopping.
-                          Raise InvalidInput for an unknown topping (self._check_class helps).
-          min_calories, max_calories -- inclusive bounds on pizza:hasCaloricContent
-          vegetarian   -- only pizzas where *every* topping is below CheeseTopping or
-                          VegetableTopping (think FILTER NOT EXISTS)
-
-        Hints:
-          * Build the query from a base pattern plus one FILTER per active filter.
-          * Never paste user input into a query string. Bind it to a variable instead:
-                self.query("... ?t rdfs:subClassOf* ?wanted ...", wanted=self.iri(topping))
-            (Integers that you have converted with int() can be formatted into the query.)
-          * to_python() turns the calorie literal into a number.
-        """
-        raise NotImplementedError("Task 3: KnowledgeBase.pizzas()")
+    def _pizza_summary(self, row) -> dict:
+        """Build the common fields returned by pizza search and details."""
+        return {
+            "name": self.local(row.pizza),
+            "label": self.label(row.pizza),
+            "type": self.local(row.type),
+            "typeLabel": self.label(row.type),
+            "calories": to_python(row.calories) if row.calories is not None else None,
+        }
 
     def pizza(self, name: str) -> dict:
         """TODO (Task 4): everything we know about one pizza individual.
