@@ -2,9 +2,11 @@
 
 Sections 1–5 cover the main Part 2 changes. Sections 6–10 cover the shared query helper and more code you can be asked to explain. The code line numbers match commit **ab53dbe** and the starter is commit **23f7551**. Read each excerpt first, then explain the numbered steps aloud.
 
+**Open the source code.** In PyCharm, Ctrl+click a file link in the Markdown editor. With the source file open, press Ctrl+G and enter the line number shown next to the link.
+
 ## 1. Search for pizzas with combined filters
 
-[backend/kb.py, line 398](../backend/kb.py#L398) · **Task 3**
+[backend/kb.py](../backend/kb.py), line 398 · **Task 3**
 
 **What we added.** The starter specified the search inputs and expected results. We implemented the SPARQL patterns and filters that return those results.
 
@@ -76,7 +78,7 @@ PIZZA_PATTERN = """
 
 ## 2. Read one pizza and assemble its details
 
-[backend/kb.py, line 449](../backend/kb.py#L449) · **Task 4**, used by the details panel in **Task 9a**
+[backend/kb.py](../backend/kb.py), line 449 · **Task 4**, used by the details panel in **Task 9a**
 
 **What we added.** We implemented the details query and built a single response from its rows. Flask's route for looking up a pizza by name was already present. In the frontend, we replaced the raw JSON display with the fields and topping chips.
 
@@ -129,13 +131,13 @@ PIZZA_PATTERN = """
 - **477–484.** Add each topping once, keyed by its local name. That record carries the topping name, label, and category.
 - **485–488.** Raise the error Flask turns into a **404** if there are no rows. Otherwise, sort the topping records by name and return one details object.
 
-**Practice question.** Why can one pizza produce several rows? A query row can carry one matching topping. The API combines those rows into a single pizza with a toppings list. In the browser, the code checks the current selection before displaying the response from the server. [Frontend details panel](../frontend/app.js#L130)
+**Practice question.** Why can one pizza produce several rows? A query row can carry one matching topping. The API combines those rows into a single pizza with a toppings list. In the browser, the code checks the current selection before displaying the response from the server. [Frontend details panel](../frontend/app.js), line 130
 
 ## 3. Add a pizza and persist the new triples
 
-[backend/kb.py, line 510](../backend/kb.py#L510) · **Task 5**, with shared storage used by **Tasks 6 and 7**
+[backend/kb.py](../backend/kb.py), line 510 · **Task 5**, with shared storage used by **Tasks 6 and 7**
 
-**What we added.** We implemented pizza creation and changed the shared write path to save to disk before publishing the new graphs. The startup code that merges saved Turtle into the base graph came from the starter. [Startup merge](../backend/kb.py#L147)
+**What we added.** We implemented pizza creation and changed the shared write path to save to disk before publishing the new graphs. The startup code that merges saved Turtle into the base graph came from the starter. [Startup merge](../backend/kb.py), line 147
 
 ```python
             new = Graph()
@@ -191,11 +193,11 @@ PIZZA_PATTERN = """
 - **288–294.** Use the supplied graph or default to the current additions. Make sure the destination folder exists and choose a temporary file beside the final one. The lock is reentrant, so a write can acquire it again when calling `save()`.
 - **296–300.** Serialize to the temporary file using Turtle, then replace the store file. The `finally` block cleans up any temporary file that remains.
 
-**Practice question.** What is in the Turtle file? `data/added_knowledge.ttl` contains the triples added through the app. At startup the program loads `data/pizza_tutorial.rdf` and merges the saved additions into the searchable graph. [Persistence test](../tests/test_api.py#L301)
+**Practice question.** What is in the Turtle file? `data/added_knowledge.ttl` contains the triples added through the app. At startup the program loads `data/pizza_tutorial.rdf` and merges the saved additions into the searchable graph. [Persistence test](../tests/test_api.py), line 301
 
 ## 4. Create a pizza type with OWL restrictions
 
-[backend/kb.py, line 567](../backend/kb.py#L567) · **Task 7**, with a helper also used by **Task 6**
+[backend/kb.py](../backend/kb.py), line 567 · **Task 7**, with a helper also used by **Task 6**
 
 **What we added.** The starter described which OWL triples were expected. We wrote the code that validates the form data, builds those triples, and saves them.
 
@@ -212,7 +214,7 @@ PIZZA_PATTERN = """
 
 - **504.** Create a blank node to represent one restriction. It can be linked to other RDF nodes without having a public name.
 - **505–506.** Attach the restriction to the class through `rdfs:subClassOf` and declare the node an OWL restriction.
-- **507–508.** Record the property being restricted and the kind of restriction with its value. The same helper writes `someValuesFrom`, `allValuesFrom`, or `hasValue` depending on its arguments. A topping's fixed heat level uses `hasValue`. [Topping creation](../backend/kb.py#L543)
+- **507–508.** Record the property being restricted and the kind of restriction with its value. The same helper writes `someValuesFrom`, `allValuesFrom`, or `hasValue` depending on its arguments. A topping's fixed heat level uses `hasValue`. [Topping creation](../backend/kb.py), line 543
 
 ```python
             new = Graph()
@@ -246,13 +248,13 @@ PIZZA_PATTERN = """
 - **600–601.** Add one `allValuesFrom` restriction over that union. Every topping must be a member of an allowed class.
 - **603–604.** Save the new triples and return the type using the same list function that powers the menu.
 
-**Practice question.** What does unchecking **Only these toppings** change? The required-topping restrictions still exist, and the code skips the restriction that limits all toppings to the selected list. [Test that checks the written OWL restrictions](../tests/test_api.py#L278)
+**Practice question.** What does unchecking **Only these toppings** change? The required-topping restrictions still exist, and the code skips the restriction that limits all toppings to the selected list. [Test that checks the written OWL restrictions](../tests/test_api.py), line 278
 
 ## 5. Send a creation form through JavaScript and Flask
 
-[frontend/app.js, line 251](../frontend/app.js#L251) · [backend/app.py, line 209](../backend/app.py#L209) · **Tasks 8 and 9c**
+[frontend/app.js](../frontend/app.js), line 251 · [backend/app.py](../backend/app.py), line 209 · **Tasks 8 and 9c**
 
-**What we added.** We completed the new pizza and new pizza type form handlers and their Flask routes. The shared form submitter and JSON parsing helper came from the starter. [Shared browser submitter](../frontend/app.js#L214) · [Flask JSON helper](../backend/app.py#L65)
+**What we added.** We completed the new pizza and new pizza type form handlers and their Flask routes. The shared form submitter and JSON parsing helper came from the starter. [Shared browser submitter](../frontend/app.js), line 214 · [Flask JSON helper](../backend/app.py), line 65
 
 ```javascript
 document.getElementById("add-type-form").addEventListener("submit", event =>
@@ -291,13 +293,13 @@ document.getElementById("add-type-form").addEventListener("submit", event =>
 - **209–213.** Flask dispatches a POST at this URL to the handler. The handler reads a JSON object and passes its fields to the knowledge base.
 - **214–215.** Pass the requested type name and list of toppings to the method explained in section 4.
 - **216–217.** A missing `closed` key defaults to `True`. A caller that explicitly sends `false` keeps that value.
-- **218–221.** Forward the optional comment and label. Return the created entity as JSON with HTTP **201 Created**. If validation raises a knowledge base error, the shared error handler returns the error as JSON with its HTTP status. [Flask error handler](../backend/app.py#L82)
+- **218–221.** Forward the optional comment and label. Return the created entity as JSON with HTTP **201 Created**. If validation raises a knowledge base error, the shared error handler returns the error as JSON with its HTTP status. [Flask error handler](../backend/app.py), line 82
 
 **Practice question.** Where does the writing happen? JavaScript sends the form data, Flask reads it and delegates the call, and the knowledge base validates it and saves the RDF triples. Walk through it with a new type named `StudyPizza` using mozzarella and tomato.
 
 ## 6. Run a SPARQL query with prefixes and bindings
 
-[backend/kb.py, line 230](../backend/kb.py#L230) · **Shared by the read operations**
+[backend/kb.py](../backend/kb.py), line 230 · **Shared by the read operations**
 
 **What came from the starter.** The `query()` signature, namespace prefixes, keyword bindings, and `ask()` wrapper were already there. The starter passed the SPARQL string and both sets of options straight to `self.graph.query()`. The original walkthrough focused on the features we built, which left out this shared helper.
 
@@ -323,7 +325,7 @@ document.getElementById("add-type-form").addEventListener("submit", event =>
 
 - **230.** `sparql` is the query text. `**bindings` collects named arguments into a dictionary. For example, `pizza=some_iri` makes the value available to SPARQL as `?pizza`.
 - **231–236.** The docstring shows how a caller can pass a type identifier separately from the query text. The RDF term stays a value while the query text stays fixed.
-- **237–238.** Acquire the module-level lock so two request threads cannot prepare SPARQL at the same time. [Lock declaration](../backend/kb.py#L32)
+- **237–238.** Acquire the module-level lock so two request threads cannot prepare SPARQL at the same time. [Lock declaration](../backend/kb.py), line 32
 - **239.** Parse and prepare the SPARQL with the prefixes defined for this knowledge base. For example, `pizza:NamedPizza` resolves through the namespace loaded from the ontology.
 - **240.** After releasing the lock, run the prepared query against the combined graph. `initBindings` supplies the starting values of variables.
 - **242–244.** The `ask()` wrapper calls the same helper and returns the yes-or-no result of an `ASK` query. The class checker uses it to test whether there is a subclass path.
@@ -332,7 +334,7 @@ document.getElementById("add-type-form").addEventListener("submit", event =>
 
 ## 7. Build the topping tree from class relationships
 
-[backend/kb.py, line 305](../backend/kb.py#L305) · **Task 1**
+[backend/kb.py](../backend/kb.py), line 305 · **Task 1**
 
 **What we added.** We filled in the starter's topping-list function. The ontology supplies the subclass links, and our code reads them to produce the data for the tree and the form choices.
 
@@ -373,17 +375,17 @@ document.getElementById("add-type-form").addEventListener("submit", event =>
 
 - **305–308.** Request rows that contain a topping, its direct parent, its category, and its optional spiciness.
 - **309–311.** Follow one subclass link to find the direct parent. That parent can be `PizzaTopping` itself or a class below it. Keep named toppings and parents, and exclude the root from the result.
-- **312–316.** The shared category pattern finds a named class directly below the root. If a topping is already directly below the root, it is its own category. Otherwise, the category must be reachable from the direct parent. [Shared category pattern](../backend/kb.py#L35)
+- **312–316.** The shared category pattern finds a named class directly below the root. If a topping is already directly below the root, it is its own category. Otherwise, the category must be reachable from the direct parent. [Shared category pattern](../backend/kb.py), line 35
 - **317–320.** If the topping has an OWL restriction on `hasSpiciness` with a fixed value, read that value. The optional block keeps toppings that have no declared spiciness.
 - **321–323.** Close the query and order the rows by category, parent, and spiciness before processing them.
 - **324–335.** Keep one result per topping local name. Convert its identifier to a display label and save the direct parent, the top-level category, and the optional spiciness.
 - **336.** Return the results sorted by topping name.
 
-**Practice question.** How can one topping have two different values for parent and category? For a hierarchy such as `JalapenoPepperTopping → PepperTopping → VegetableTopping`, Pepper is the immediate parent and Vegetable is the top-level category. [Topping hierarchy test](../tests/test_api.py#L55)
+**Practice question.** How can one topping have two different values for parent and category? For a hierarchy such as `JalapenoPepperTopping → PepperTopping → VegetableTopping`, Pepper is the immediate parent and Vegetable is the top-level category. [Topping hierarchy test](../tests/test_api.py), line 55
 
 ## 8. List the pizza types shown on the menu
 
-[backend/kb.py, line 356](../backend/kb.py#L356) · **Task 2**
+[backend/kb.py](../backend/kb.py), line 356 · **Task 2**
 
 **What we added.** We implemented the query that reads the menu definitions and grouped the results into one object per pizza type.
 
@@ -439,11 +441,11 @@ document.getElementById("add-type-form").addEventListener("submit", event =>
 - **384–389.** If a row carries a topping, store it under its name. Repeated rows for that topping use the same dictionary key.
 - **390–396.** Iterate over the types in name order and convert each topping dictionary into a sorted list before returning the menu.
 
-**Practice question.** How do you read the menu's `closed` flag? The query looks for an `allValuesFrom` restriction on `hasTopping`. The separate `someValuesFrom` restrictions identify which toppings the type requires. [Menu test](../tests/test_api.py#L78)
+**Practice question.** How do you read the menu's `closed` flag? The query looks for an `allValuesFrom` restriction on `hasTopping`. The separate `someValuesFrom` restrictions identify which toppings the type requires. [Menu test](../tests/test_api.py), line 78
 
 ## 9. Add a topping class with optional spiciness
 
-[backend/kb.py, line 543](../backend/kb.py#L543) · **Task 6**
+[backend/kb.py](../backend/kb.py), line 543 · **Task 6**
 
 **What we added.** We implemented topping creation in the knowledge base. The starter already had an example Flask route for this operation.
 
@@ -480,11 +482,11 @@ document.getElementById("add-type-form").addEventListener("submit", event =>
 - **559–562.** If the user supplied a heat level, add a `hasValue` restriction for `hasSpiciness`. This records a specific value such as the named individual `Hot`.
 - **564–565.** Commit the added triples with the shared storage logic and find the newly created topping in the normal topping list.
 
-**Practice question.** What triples would you create for a new pepper topping? A class declaration, a label, and a subclass link to its parent. A supplied heat level adds a fixed-value restriction. [Topping creation test](../tests/test_api.py#L219)
+**Practice question.** What triples would you create for a new pepper topping? A class declaration, a label, and a subclass link to its parent. A supplied heat level adds a fixed-value restriction. [Topping creation test](../tests/test_api.py), line 219
 
 ## 10. Render the selected pizza in the browser
 
-[frontend/app.js, line 130](../frontend/app.js#L130) · **Task 9a**
+[frontend/app.js](../frontend/app.js), line 130 · **Task 9a**
 
 **What we added.** The starter highlighted the row, fetched the selected pizza, and printed its raw JSON. We added a structured details panel and checks that keep a late response from overwriting a different selection.
 
