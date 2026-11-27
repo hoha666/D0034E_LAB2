@@ -1,66 +1,65 @@
-# Lab 2, Part 2 — Pizza Knowledge Application (starter code)
+# D0034E Lab 2 - Pizza Knowledge Application
 
-Build a knowledge application on top of the pizza ontology **you built in Part 1**. The lab
-description (PDF) explains the tasks. This README only covers how to run the code.
-
-Using this starter code is optional: you may build your application with any language, framework
-and RDF library, as long as it meets the requirements (R1–R4) in the lab description. Even then,
-`tests/test_ontology.ttl` is useful for checking your results.
+The app uses Flask, RDFLib, and plain JavaScript. It loads the included Part 1 ontology,
+queries it with SPARQL, and stores user additions as RDF.
 
 ## Run
 
-1. Save your ontology from Part 1 as `data/pizza_tutorial.rdf`
-   (in Protégé: **File > Save as... > RDF/XML Syntax**, see `data/README.md`).
-2. Install and start:
+Use Python 3.10 or later. Open a terminal in the extracted project folder.
 
-```bash
+**Windows PowerShell**
+
+```powershell
 python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-
-python backend/app.py              # open http://localhost:8000
-python -m pytest -v                # run the tests
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe backend\app.py
 ```
 
-If the application cannot use your ontology, it tells you why when it starts. The app starts
-before you have done any task; features that are not implemented yet show a "Not implemented
-yet" message. The **SPARQL** tab works from the start, so use it to explore your ontology before
-you write any code.
+**macOS or Linux**
 
-## Structure
-
-```
-data/pizza_tutorial.rdf     YOUR ontology from Part 1 (never modified by the app)
-data/added_knowledge.ttl    knowledge you add through the app (created automatically; delete it to reset)
-backend/kb.py               KnowledgeBase: Tasks 1–7 (and optional Task 10)
-backend/app.py              Flask REST API: Task 8 (and optional Task 10)
-frontend/app.js             Frontend: Task 9
-tests/test_api.py           tests against a small test ontology, do not change
-tests/test_ontology.ttl     the test ontology (made-up pizzas), do not change
-tests/test_own_ontology.py  checks that the app works with YOUR ontology, do not change
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python backend/app.py
 ```
 
-All places you need to change are marked with `TODO (Task N)`.
+Open [the application](http://127.0.0.1:8000) in a browser. [GET /api](http://127.0.0.1:8000/api)
+lists the supported endpoints and request fields.
 
-## Tests
+## Verify
 
-`tests/test_api.py` uses `tests/test_ontology.ttl`, not your ontology, so the expected results
-are the same for everyone. `tests/test_own_ontology.py` runs the application on your
-`data/pizza_tutorial.rdf` and checks that the answers are consistent; it is skipped until the file
-exists. Most tests go through the REST API, so some of them need more than one task.
+Run the required suite from another terminal in the same folder.
 
-| Task | Tests | Also needs |
-|---|---|---|
-| 1 | `test_toppings` | |
-| 2 | `test_pizza_types` | |
-| 3 | `test_all_pizzas`, `test_filter_*`, `test_filters_combine`, `test_bad_filters` | |
-| 4 | `test_pizza_details*` | |
-| 5 | `test_add_pizza*` | 3, 4, 8 |
-| 6 | `test_add_topping*` | 1 |
-| 7 | `test_add_pizza_type*`, `test_add_open_pizza_type` | 1–6, 8 |
-| 5–8 | `test_knowledge_is_persisted` | 1–8 |
-| 1–4 | `test_own_ontology_*` (your ontology) | |
-| 10 (optional) | `test_delete_pizza` | 5, 8 |
-| — | all other tests (`test_bases_and_spiciness`, `test_entity`, `test_sparql_*`, ...) | pass from the start: they test the given code |
+```powershell
+.\.venv\Scripts\python.exe -m pytest -v -k "not test_delete_pizza"
+```
 
-Run a single test with, for example, `python -m pytest -v -k test_toppings`.
+On macOS or Linux, use `.venv/bin/python` as the interpreter. The suite runs 52 tests
+against the supplied fixture and the included Part 1 ontology. The filter excludes the
+test for optional Task 10.
+
+## Oral demonstration
+
+1. Open **Toppings** to show the hierarchy and spiciness values. Open **Menu** to show
+   the named pizza types and their topping restrictions.
+2. In **Add knowledge**, create `GardenBasilTopping` below `VegetableTopping`. Create
+   `GardenHerbPizza` with that topping, `MozzarellaTopping`, and `TomatoTopping`.
+   Keep **Only these toppings** checked.
+3. Add `GardenHerbPizza1` of that type with 275 kcal and base `ThinAndCrispyBase`.
+   The app shows the stored triples after each addition.
+4. In **Pizzas**, filter by the new topping, set **Max kcal** to 299, and select
+   **Vegetarian**. Open the result to see its type, calories, base, and topping categories.
+5. Select **Export RDF**, then open the downloaded file in Protégé. The new type and its
+   individual appear alongside the Part 1 entities.
+
+For a repeat demonstration, use fresh entity names or point the `PIZZA_STORE`
+environment variable at a fresh Turtle file before starting the app.
+
+## Project files
+
+- `data/pizza_tutorial.rdf` is the original Part 1 ontology. The app reads it at startup.
+- `data/added_knowledge.ttl` is created on the first successful write and loaded on
+  restart. **Export RDF** combines both graphs for sharing or inspection.
+- `backend/kb.py` contains the RDF storage and SPARQL queries. `backend/app.py` exposes
+  the JSON API, and `frontend/` contains the browser interface.
+- [Lab 2 report](output/pdf/lab2-report.pdf) answers Q1-Q6 and shows the Protégé export.
